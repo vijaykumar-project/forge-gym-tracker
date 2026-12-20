@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#101411">
+  <meta name="description" content="Personal workout, nutrition and body progress tracker.">
+  <link rel="manifest" href="manifest.json">
+  <link rel="apple-touch-icon" href="assets/icons/icon-192.png">
+  <link rel="stylesheet" href="css/style.css">
+  <title>Forge — Gym Tracker</title>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <a class="brand" href="#" aria-label="Forge home"><span class="brand-mark">F</span><span>FORGE<span class="brand-dot">.</span></span></a>
+      <div class="top-actions">
+        <button class="icon-btn" id="themeToggle" aria-label="Toggle theme" title="Toggle theme">◐</button>
+        <button class="avatar" id="accountButton" aria-label="Account">VK</button>
+      </div>
+    </header>
+
+    <main>
+      <section id="authView" class="auth-card panel hidden">
+        <p class="eyebrow">YOUR TRAINING, YOUR DATA</p>
+        <h1>Build strength.<br><span class="accent">Track progress.</span></h1>
+        <p class="muted">Sign in to sync your workouts, nutrition and measurements securely.</p>
+        <label>Email<input id="email" type="email" autocomplete="email" placeholder="you@example.com"></label>
+        <label>Password<input id="password" type="password" autocomplete="current-password" placeholder="At least 6 characters"></label>
+        <div class="button-row"><button class="primary" id="signIn">Sign in</button><button class="secondary" id="signUp">Create account</button></div>
+        <p id="authMessage" class="form-message" role="status"></p>
+        <p class="tiny muted">Configure your Supabase project in Settings before using cloud sync.</p>
+      </section>
+
+      <section id="appView" class="hidden">
+        <section class="welcome">
+          <div><p class="eyebrow" id="todayLabel">YOUR TRAINING SPACE</p><h1>Stay <span class="accent">consistent.</span></h1><p class="muted">Small improvements add up. Log today's work.</p></div>
+          <div class="streak-pill">⚡ <span id="streakValue">0</span> day streak</div>
+        </section>
+
+        <section class="stats-grid">
+          <article class="stat-card"><span class="stat-label">BODY WEIGHT</span><strong id="weightStat">—</strong><span class="stat-foot">Latest entry</span></article>
+          <article class="stat-card"><span class="stat-label">WORKOUTS</span><strong id="workoutStat">0</strong><span class="stat-foot">This month</span></article>
+          <article class="stat-card"><span class="stat-label">PROTEIN</span><strong id="proteinStat">—</strong><span class="stat-foot">Latest daily log</span></article>
+        </section>
+
+        <nav class="tabs" aria-label="Tracker sections">
+          <button class="tab active" data-tab="overview">Overview</button>
+          <button class="tab" data-tab="workout">Workout</button>
+          <button class="tab" data-tab="nutrition">Nutrition</button>
+          <button class="tab" data-tab="progress">Progress</button>
+          <button class="tab" data-tab="settings">Settings</button>
+        </nav>
+
+        <section class="tab-panel" id="overviewPanel">
+          <div class="section-heading"><div><p class="eyebrow">YOUR ROUTINE</p><h2>Weekly split</h2></div><span class="muted tiny">Editable in Settings</span></div>
+          <div class="split-grid" id="splitGrid"></div>
+          <div class="section-heading gap-top"><div><p class="eyebrow">RECENT ACTIVITY</p><h2>Latest sessions</h2></div><button class="text-btn" data-go="workout">View all →</button></div>
+          <div id="recentSessions" class="record-list"><p class="muted">No workouts logged yet.</p></div>
+        </section>
+
+        <section class="tab-panel hidden" id="workoutPanel">
+          <div class="section-heading"><div><p class="eyebrow">LOG YOUR TRAINING</p><h2>Workout session</h2></div></div>
+          <div class="panel form-grid">
+            <label>Date<input id="workoutDate" type="date"></label>
+            <label>Workout day<select id="splitName"><option>Chest + Triceps</option><option>Back + Biceps</option><option>Shoulders + Abs</option><option>Legs</option><option>Other</option></select></label>
+            <label class="full">Session notes<textarea id="workoutNotes" rows="2" placeholder="Energy, form notes, anything to remember..."></textarea></label>
+          </div>
+          <div class="section-heading gap-top"><h2>Exercise sets</h2><button class="secondary small" id="addExercise">＋ Add exercise</button></div>
+          <div id="exerciseRows" class="exercise-rows"></div>
+          <div class="button-row"><button class="primary" id="saveWorkout">Save workout</button><button class="secondary" id="clearWorkout">Clear</button></div>
+          <p id="workoutMessage" class="form-message" role="status"></p>
+          <div class="section-heading gap-top"><h2>Workout history</h2><button class="text-btn" id="exportWorkouts">Export CSV ↓</button></div>
+          <div id="workoutHistory" class="record-list"></div>
+        </section>
+
+        <section class="tab-panel hidden" id="nutritionPanel">
+          <div class="section-heading"><div><p class="eyebrow">DAILY FUEL</p><h2>Nutrition log</h2></div></div>
+          <div class="panel form-grid">
+            <label>Date<input id="nutritionDate" type="date"></label>
+            <label>Calories (kcal)<input id="calories" type="number" min="0" placeholder="2500"></label>
+            <label>Protein (g)<input id="protein" type="number" min="0" step="0.1" placeholder="115"></label>
+            <label>Carbs (g)<input id="carbs" type="number" min="0" step="0.1" placeholder="300"></label>
+            <label>Fats (g)<input id="fats" type="number" min="0" step="0.1" placeholder="75"></label>
+            <label class="full">Notes<textarea id="nutritionNotes" rows="2" placeholder="Meals or notes..."></textarea></label>
+            <button class="primary full" id="saveNutrition">Save nutrition</button>
+          </div>
+          <div class="section-heading gap-top"><h2>Nutrition history</h2><button class="text-btn" id="exportNutrition">Export CSV ↓</button></div>
+          <div id="nutritionHistory" class="record-list"></div>
+        </section>
+
+        <section class="tab-panel hidden" id="progressPanel">
+          <div class="section-heading"><div><p class="eyebrow">MEASURE WHAT MATTERS</p><h2>Body progress</h2></div></div>
+          <div class="panel form-grid">
+            <label>Date<input id="metricDate" type="date"></label>
+            <label>Weight (kg)<input id="metricWeight" type="number" min="0" step="0.1" placeholder="63"></label>
+            <label>Chest (cm)<input id="chest" type="number" min="0" step="0.1"></label>
+            <label>Waist (cm)<input id="waist" type="number" min="0" step="0.1"></label>
+            <label>Arms (cm)<input id="arms" type="number" min="0" step="0.1"></label>
+            <label>Thighs (cm)<input id="thighs" type="number" min="0" step="0.1"></label>
+            <label class="full">Notes<textarea id="metricNotes" rows="2" placeholder="Measurement conditions or notes..."></textarea></label>
+            <button class="primary full" id="saveMetrics">Save measurements</button>
+          </div>
+          <div class="section-heading gap-top"><h2>Weight trend</h2><span class="muted tiny">kg</span></div>
+          <div class="panel chart-panel"><canvas id="weightChart" height="190" aria-label="Body weight chart"></canvas><p id="chartEmpty" class="muted tiny">Add at least one body-weight entry to see your trend.</p></div>
+          <div class="section-heading gap-top"><h2>Measurement history</h2><button class="text-btn" id="exportMetrics">Export CSV ↓</button></div>
+          <div id="metricsHistory" class="record-list"></div>
+        </section>
+
+        <section class="tab-panel hidden" id="settingsPanel">
+          <div class="section-heading"><div><p class="eyebrow">PREFERENCES & DATA</p><h2>Settings</h2></div></div>
+          <div class="panel settings-block">
+            <h3>Profile goals</h3>
+            <div class="form-grid">
+              <label>Target weight (kg)<input id="targetWeight" type="number" min="1" step="0.1" value="70"></label>
+              <label>Daily protein target (g)<input id="proteinTarget" type="number" min="1" value="115"></label>
+              <button class="primary full" id="saveGoals">Save goals</button>
+            </div>
+          </div>
+          <div class="panel settings-block">
+            <h3>Cloud connection</h3>
+            <p class="muted tiny">Enter your Supabase project URL and anon/publishable key. These values are intended for browser use; never put a service-role key here.</p>
+            <label>Project URL<input id="supabaseUrl" type="url" placeholder="https://your-project.supabase.co"></label>
+            <label>Anon / publishable key<textarea id="supabaseKey" rows="2" placeholder="Paste public anon/publishable key"></textarea></label>
+            <button class="primary" id="saveConnection">Save connection</button>
+            <p id="connectionStatus" class="form-message" role="status"></p>
+          </div>
+          <div class="panel settings-block">
+            <h3>Backup & account</h3>
+            <p class="muted tiny">Export your records regularly. Cloud sync requires a configured Supabase project and sign-in.</p>
+            <div class="button-row"><button class="secondary" id="exportAll">Export all data</button><button class="danger-outline" id="signOut">Sign out</button></div>
+            <p id="syncStatus" class="form-message" role="status">Local-first mode. Connect Supabase to sync.</p>
+          </div>
+        </section>
+      </section>
+    </main>
+    <footer>FORGE <span>·</span> TRAIN SMARTER, ONE SESSION AT A TIME</footer>
+  </div>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
