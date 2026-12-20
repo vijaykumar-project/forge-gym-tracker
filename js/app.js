@@ -19,11 +19,44 @@ function hide(id){$(id).classList.add("hidden");}
 function message(id,text){$(id).textContent=text;}
 function getConfig(){return {url:localStorage.getItem("forge_supabase_url")||"",key:localStorage.getItem("forge_supabase_key")||""};}
 
+let authSubscription=null;
+let activeSyncUserId=null;
+async function handleSession(session){
+  const user=session?.user||null;
+  currentUser=user;
+  if(!user){
+    activeSyncUserId=null;
+    store.setRemote(null,null);
+    await showAuth();
+    return;
+  }
+  try{
+    if(activeSyncUserId!==user.id){
+      message("syncStatus","Connecting to cloud and downloading your records…");
+      const counts=await store.setRemote(supabaseClient,user.id);
+      activeSyncUserId=user.id;
+      await showApp();
+      message("syncStatus",`Cloud sync complete · ${counts.workouts} workouts, ${counts.nutrition} nutrition logs, ${counts.metrics} measurements downloaded.`);
+    }else{
+      await showApp();
+    }
+  }catch(error){
+    activeSyncUserId=null;
+    await showApp();
+    message("syncStatus",`Cloud sync failed: ${error.message}`);
+    console.error("Forge cloud sync failed",error);
+  }
+}
 function connectSupabase(){
   const {url,key}=getConfig();
   if(url && key && window.supabase?.createClient){
     supabaseClient=window.supabase.createClient(url,key);
-    supabaseClient.auth.onAuthStateChange(async (_event,session)=>{currentUser=session?.user||null; if(currentUser){await store.setRemote(supabaseClient,currentUser.id); showApp();}else{store.setRemote(null,null);showAuth();}});
+    if(authSubscription?.unsubscribe) authSubscription.unsubscribe();
+    // Supabase auth callbacks run while its auth lock is held. Defer database
+    // queries until after the callback returns to avoid lock contention.
+    authSubscription=supabaseClient.auth.onAuthStateChange((_event,session)=>{
+      queueMicrotask(()=>{ void handleSession(session); });
+    }).data.subscription;
     return true;
   }
   supabaseClient=null; return false;
@@ -46,7 +79,7 @@ async function init(){
   $("saveConnection").addEventListener("click",saveConnection);
   $("signIn").addEventListener("click",()=>auth("signInWithPassword"));
   $("signUp").addEventListener("click",()=>auth("signUp"));
-  $("signOut").addEventListener("click",signOut);
+  $("signOut").addEventListener("click",signOut);\n  $("syncNow").addEventListener("click",syncNow);
   $("accountButton").addEventListener("click",()=>activateTab("settings"));
   $("exportWorkouts").addEventListener("click",()=>exportRows("workouts"));
   $("exportNutrition").addEventListener("click",()=>exportRows("nutrition"));
@@ -55,8 +88,10 @@ async function init(){
   addExercise();
   const configured=connectSupabase();
   if(configured){
-    const {data:{session}}=await supabaseClient.auth.getSession();
-    if(session){currentUser=session.user;await store.setRemote(supabaseClient,currentUser.id);await showApp();}else showAuth();
+    const {data:{session},error}=await supabaseClient.auth.getSession();
+    if(error){await showAuth();message("authMessage",`Could not check sign-in: ${error.message}`);}
+    else if(session){await handleSession(session);}
+    else await showAuth();
   }else{
     // Local-first mode allows a preview without creating an account. Data stays in this browser until cloud is configured.
     currentUser=null;await showApp();message("syncStatus","Local-first mode: records are saved on this device. Connect Supabase for cloud sync.");
@@ -91,17 +126,21 @@ function collectExercises(){
 async function saveWorkout(){
   const record={id:crypto.randomUUID(),date:$("workoutDate").value||today,split:$("splitName").value,notes:$("workoutNotes").value.trim(),exercises:collectExercises(),created_at:new Date().toISOString()};
   if(!record.exercises.length){message("workoutMessage","Add an exercise with at least one set and reps/weight.");return;}
-  await store.add("workouts",record);message("workoutMessage","Workout saved.");$("workoutNotes").value="";$("exerciseRows").innerHTML="";addExercise();renderAll();
+  const result=await store.add("workouts",record);
+  message("workoutMessage",result.synced?"Workout saved and synced to cloud.":result.error?`Saved on this device, but cloud sync failed: ${result.error}`:"Saved on this device only. Sign in to sync.");
+  $("workoutNotes").value="";$("exerciseRows").innerHTML="";addExercise();renderAll();
 }
 async function saveNutrition(){
   const record={id:crypto.randomUUID(),date:$("nutritionDate").value||today,calories:num("calories"),protein_g:num("protein"),carbs_g:num("carbs"),fats_g:num("fats"),notes:$("nutritionNotes").value.trim()};
   if(!record.calories&&!record.protein_g&&!record.carbs_g&&!record.fats_g){message("nutritionHistory","Enter at least one nutrition value.");return;}
-  await store.add("nutrition",record);$("nutritionNotes").value="";message("nutritionHistory","Nutrition saved.");renderAll();
+  const result=await store.add("nutrition",record);$("nutritionNotes").value="";
+  message("nutritionHistory",result.synced?"Nutrition saved and synced to cloud.":result.error?`Saved locally; cloud sync failed: ${result.error}`:"Saved locally only. Sign in to sync.");renderAll();
 }
 async function saveMetrics(){
   const record={id:crypto.randomUUID(),date:$("metricDate").value||today,weight_kg:num("metricWeight"),chest_cm:num("chest"),waist_cm:num("waist"),arms_cm:num("arms"),thighs_cm:num("thighs"),notes:$("metricNotes").value.trim()};
   if(!Object.entries(record).some(([k,v])=>k.endsWith("_kg")||k.endsWith("_cm")?v>0:false)){message("metricsHistory","Enter at least one measurement.");return;}
-  await store.add("metrics",record);$("metricNotes").value="";message("metricsHistory","Measurements saved.");renderAll();
+  const result=await store.add("metrics",record);$("metricNotes").value="";
+  message("metricsHistory",result.synced?"Measurements saved and synced to cloud.":result.error?`Saved locally; cloud sync failed: ${result.error}`:"Saved locally only. Sign in to sync.");renderAll();
 }
 function num(id){return Number($(id).value)||0;}
 async function saveGoals(){
@@ -120,11 +159,26 @@ async function auth(method){
   if(!supabaseClient){message("authMessage","Save your Supabase URL and public key in Settings first.");return;}
   const email=$("email").value.trim(),password=$("password").value;
   if(!email||password.length<6){message("authMessage","Enter an email and a password of at least 6 characters.");return;}
+  message("authMessage","Contacting Supabase…");
   const result=await supabaseClient.auth[method]({email,password});
   if(result.error){message("authMessage",result.error.message);return;}
-  if(method==="signUp"&&!result.data.session)message("authMessage","Account created. Check your email to confirm, then sign in.");
+  if(result.data.session) await handleSession(result.data.session);
+  else if(method==="signUp") message("authMessage","Account created. Check your email to confirm, then sign in.");
+  else message("authMessage","Signed in. Loading your cloud records…");
 }
-async function signOut(){if(supabaseClient)await supabaseClient.auth.signOut();currentUser=null;store.setRemote(null,null);showAuth();}
+async function syncNow(){
+  if(!supabaseClient||!currentUser){message("syncStatus","Sign in to synchronize your records.");return;}
+  message("syncStatus","Syncing…");
+  try{
+    const counts=await store.pull();
+    renderAll();
+    message("syncStatus",`Sync complete · ${counts.workouts} workouts, ${counts.nutrition} nutrition logs, ${counts.metrics} measurements downloaded.`);
+  }catch(error){
+    message("syncStatus",`Sync failed: ${error.message}`);
+    console.error("Forge manual sync failed",error);
+  }
+}
+async function signOut(){if(supabaseClient)await supabaseClient.auth.signOut();currentUser=null;activeSyncUserId=null;store.setRemote(null,null);showAuth();}
 function renderAll(){
   const workouts=store.all("workouts").sort((a,b)=>b.date.localeCompare(a.date));
   const nutrition=store.all("nutrition").sort((a,b)=>b.date.localeCompare(a.date));

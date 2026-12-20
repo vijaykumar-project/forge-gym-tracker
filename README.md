@@ -50,3 +50,11 @@ Without Supabase configuration, this app runs in local-first mode. Data is saved
 - Add exercise library and personal-record detection.
 - Add charts for volume, workout frequency and nutrition targets.
 - Add data import and profile settings.
+
+
+## Cloud sync behaviour
+- After sign-in, the app downloads the authenticated user's rows from all three Supabase tables and replaces the matching browser-local lists with those cloud rows.
+- The Settings panel has a **Sync now** action and displays the number of records downloaded.
+- New records show whether they reached Supabase or were only saved locally.
+- Existing local-only records are not automatically uploaded during sign-in. Export a backup before changing sync behaviour; import/migration should be an explicit, reviewed step.
+- Configure the Supabase URL and publishable key separately on each origin/device (for example, localhost and GitHub Pages each have separate browser storage).
