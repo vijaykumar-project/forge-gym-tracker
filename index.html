@@ -60,15 +60,20 @@
         </section>
 
         <section class="tab-panel hidden" id="workoutPanel">
-          <div class="section-heading"><div><p class="eyebrow">LOG YOUR TRAINING</p><h2>Workout session</h2></div></div>
-          <div class="panel form-grid">
-            <label>Date<input id="workoutDate" type="date"></label>
-            <label>Workout day<select id="splitName"><option>Chest + Triceps</option><option>Back + Biceps</option><option>Shoulders + Abs</option><option>Legs</option><option>Other</option></select></label>
-            <label class="full">Session notes<textarea id="workoutNotes" rows="2" placeholder="Energy, form notes, anything to remember..."></textarea></label>
+          <div class="section-heading"><div><p class="eyebrow">YOUR DAILY PLAN</p><h2 id="workoutHeading">Today's workout</h2></div><span class="routine-tag" id="routineTag">6 exercises</span></div>
+          <div class="panel workout-planner">
+            <div class="form-grid">
+              <label>Date<input id="workoutDate" type="date"></label>
+              <label>Routine<select id="splitName"></select></label>
+            </div>
+            <p class="tiny muted routine-hint">Your routine loads automatically based on the selected date. You can choose another day whenever needed.</p>
+            <div class="routine-progress"><div><strong id="exerciseCount">0 / 6 exercises</strong><span id="setCount">0 sets logged</span></div><div class="progress-track"><span id="workoutProgress"></span></div></div>
           </div>
-          <div class="section-heading gap-top"><h2>Exercise sets</h2><button class="secondary small" id="addExercise">＋ Add exercise</button></div>
+          <div class="section-heading gap-top"><div><p class="eyebrow">FOLLOW THE LIST</p><h2>Exercises & sets</h2></div><button class="secondary small" id="addExercise">＋ Add exercise</button></div>
           <div id="exerciseRows" class="exercise-rows"></div>
-          <div class="button-row"><button class="primary" id="saveWorkout">Save workout</button><button class="secondary" id="clearWorkout">Clear</button></div>
+          <div class="panel effort-guide"><strong>Set difficulty guide</strong><div><span class="effort easy">Easy</span> Comfortable, with plenty left in the tank.</div><div><span class="effort medium">Medium</span> Challenging but controlled.</div><div><span class="effort hard">Hard</span> Very challenging; keep good form.</div></div>
+          <label class="session-note">Session notes<textarea id="workoutNotes" rows="2" placeholder="Energy, form notes, anything to remember..."></textarea></label>
+          <div class="button-row"><button class="primary" id="saveWorkout">Save workout</button><button class="secondary" id="clearWorkout">Reload routine</button></div>
           <p id="workoutMessage" class="form-message" role="status"></p>
           <div class="section-heading gap-top"><h2>Workout history</h2><button class="text-btn" id="exportWorkouts">Export CSV ↓</button></div>
           <div id="workoutHistory" class="record-list"></div>

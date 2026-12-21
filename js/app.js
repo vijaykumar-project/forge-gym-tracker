@@ -1,16 +1,25 @@
 import { Store } from "./store.js";
 
 const $ = (id) => document.getElementById(id);
-const today = new Date().toISOString().slice(0,10);
+const today = localDate(new Date());
 let store = new Store();
 let supabaseClient = null;
 let chart = null;
 let currentUser = null;
 
-const defaultSplit = [
-  ["MON","Chest + Triceps"],["TUE","Back + Biceps"],["WED","Rest"],["THU","Shoulders + Abs"],
-  ["FRI","Legs"],["SAT","Recovery"],["SUN","Rest"]
-];
+const routines = {
+  1:{name:"Chest + Triceps",exercises:["Machine / Barbell Chest Press","Incline Dumbbell Press","Chest Dips","Pec Deck / Cable Fly","Tricep Pushdown","Overhead Dumbbell Extension"]},
+  2:{name:"Back + Biceps",exercises:["Lat Pulldown","Barbell Bent Over Row","Seated Cable Row","Face Pull","Barbell Curl","Hammer Curl"]},
+  3:{name:"Legs",exercises:["Barbell Back Squat","Leg Press","Lying Leg Curl","Leg Extension","Walking Lunges","Standing Calf Raise"]},
+  4:{name:"Chest + Shoulders",exercises:["Incline Chest Press","Flat Dumbbell Press","Barbell Shoulder Press","Lateral Raise","Rear Delt Fly","Tricep Pushdown"]},
+  5:{name:"Back + Biceps (Variation)",exercises:["Underhand Lat Pulldown","One Arm Dumbbell Row","Seated Cable Row","Straight Arm Pulldown","Preacher Curl","Hammer Curl"]},
+  6:{name:"Abs + Core",exercises:["Hanging Leg Raise","Cable Crunch","Russian Twist","Plank","Ab Wheel Rollout","Superman Hold"]},
+  0:{name:"Rest Day",exercises:[]}
+};
+const routineOptions=["Chest + Triceps","Back + Biceps","Legs","Chest + Shoulders","Back + Biceps (Variation)","Abs + Core","Rest Day","Other"];
+function localDate(d){const y=d.getFullYear(),m=String(d.getMonth()+1).padStart(2,"0"),day=String(d.getDate()).padStart(2,"0");return `${y}-${m}-${day}`;}
+function weekdayFor(date){return new Date(`${date}T12:00:00`).getDay();}
+function routineFor(date){return routines[weekdayFor(date)]||routines[0];}
 
 function dateLabel(d){return new Date(`${d}T12:00:00`).toLocaleDateString(undefined,{day:"numeric",month:"short",year:"numeric"});}
 function escapeHtml(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
@@ -37,8 +46,10 @@ async function init(){
   $("themeToggle").addEventListener("click",toggleTheme);
   document.querySelectorAll(".tab").forEach(b=>b.addEventListener("click",()=>activateTab(b.dataset.tab)));
   document.querySelectorAll("[data-go]").forEach(b=>b.addEventListener("click",()=>activateTab(b.dataset.go)));
-  $("addExercise").addEventListener("click",()=>addExercise());
-  $("clearWorkout").addEventListener("click",()=>{$("exerciseRows").innerHTML="";addExercise();});
+  $("addExercise").addEventListener("click",()=>{addExercise();updateWorkoutProgress();});
+  $("clearWorkout").addEventListener("click",loadSelectedRoutine);
+  $("workoutDate").addEventListener("change",()=>{setRoutineForDate();loadSelectedRoutine();});
+  $("splitName").addEventListener("change",loadSelectedRoutine);
   $("saveWorkout").addEventListener("click",saveWorkout);
   $("saveNutrition").addEventListener("click",saveNutrition);
   $("saveMetrics").addEventListener("click",saveMetrics);
@@ -52,7 +63,8 @@ async function init(){
   $("exportNutrition").addEventListener("click",()=>exportRows("nutrition"));
   $("exportMetrics").addEventListener("click",()=>exportRows("metrics"));
   $("exportAll").addEventListener("click",exportAll);
-  addExercise();
+  $("splitName").innerHTML=routineOptions.map(name=>`<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`).join("");
+  setRoutineForDate();loadSelectedRoutine();
   const configured=connectSupabase();
   if(configured){
     const {data:{session}}=await supabaseClient.auth.getSession();
@@ -71,27 +83,28 @@ function activateTab(name){
   document.querySelectorAll(".tab").forEach(b=>b.classList.toggle("active",b.dataset.tab===name));
   document.querySelectorAll(".tab-panel").forEach(p=>p.classList.toggle("hidden",p.id!==`${name}Panel`));
 }
-function addExercise(name="",sets=[{weight:"",reps:""}]){
+function addExercise(name="",sets=[{weight:"",reps:"10",difficulty:""},{weight:"",reps:"10",difficulty:""},{weight:"",reps:"10",difficulty:""}]){
   const wrap=document.createElement("article");wrap.className="exercise-card";
-  wrap.innerHTML=`<div class="exercise-head"><input class="exercise-name" aria-label="Exercise name" placeholder="Exercise name (e.g. Bench press)" value="${escapeHtml(name)}"><button class="remove-btn" aria-label="Remove exercise">×</button></div><div class="set-container"></div><button class="text-btn add-set">＋ Add set</button>`;
+  wrap.innerHTML=`<div class="exercise-head"><div class="exercise-title-wrap"><span class="exercise-number"></span><input class="exercise-name" aria-label="Exercise name" placeholder="Exercise name" value="${escapeHtml(name)}"></div><button class="remove-btn" aria-label="Remove exercise">×</button></div><div class="set-labels"><span>SET</span><span>WEIGHT (KG)</span><span>REPS / SEC</span><span>EFFORT</span><span></span></div><div class="set-container"></div><button class="text-btn add-set">＋ Add set</button>`;
   const container=wrap.querySelector(".set-container");
-  const addSet=(w="",r="")=>{const n=container.children.length+1;const row=document.createElement("div");row.className="set-grid";row.innerHTML=`<span>${n}</span><input class="set-weight" type="number" min="0" step="0.5" placeholder="kg" value="${escapeHtml(w)}" aria-label="Weight in kg"><input class="set-reps" type="number" min="0" step="1" placeholder="reps" value="${escapeHtml(r)}" aria-label="Reps"><button class="remove-btn" aria-label="Remove set">×</button>`;row.querySelector("button").onclick=()=>{row.remove();[...container.children].forEach((el,i)=>el.firstElementChild.textContent=i+1);};container.append(row);};
-  sets.forEach(s=>addSet(s.weight,s.reps));
+  const addSet=(w="",r="",difficulty="")=>{const n=container.children.length+1;const row=document.createElement("div");row.className="set-grid";row.innerHTML=`<span>${n}</span><input class="set-weight" type="number" min="0" step="0.5" placeholder="kg" value="${escapeHtml(w)}" aria-label="Weight in kg"><input class="set-reps" type="number" min="0" step="1" placeholder="reps" value="${escapeHtml(r)}" aria-label="Reps"><select class="set-difficulty" aria-label="Set difficulty"><option value="">Select</option><option value="easy">Easy</option><option value="medium">Medium</option><option value="hard">Hard</option></select><button class="remove-btn" aria-label="Remove set">×</button>`;row.querySelector(".set-difficulty").value=difficulty||"";row.querySelector("button").onclick=()=>{row.remove();renumberSets(container);updateWorkoutProgress();};row.querySelectorAll("input,select").forEach(el=>el.addEventListener("input",updateWorkoutProgress));container.append(row);updateWorkoutProgress();};
+  sets.forEach(s=>addSet(s.weight??"",s.reps??"10",s.difficulty??""));
   wrap.querySelector(".add-set").onclick=()=>addSet();
-  wrap.querySelector(".remove-btn").onclick=()=>wrap.remove();
-  $("exerciseRows").append(wrap);
+  wrap.querySelector(".remove-btn").onclick=()=>{wrap.remove();renumberExercises();updateWorkoutProgress();};
+  wrap.querySelector(".exercise-name").addEventListener("input",updateWorkoutProgress);
+  $("exerciseRows").append(wrap);renumberExercises();updateWorkoutProgress();
 }
-function collectExercises(){
-  return [...document.querySelectorAll(".exercise-card")].map(card=>({
-    name:card.querySelector(".exercise-name").value.trim(),
-    sets:[...card.querySelectorAll(".set-grid")].map(row=>({weight:Number(row.querySelector(".set-weight").value)||0,reps:Number(row.querySelector(".set-reps").value)||0}))
-      .filter(s=>s.weight>0||s.reps>0)
-  })).filter(e=>e.name&&e.sets.length);
-}
+function renumberSets(container){[...container.children].forEach((el,i)=>el.firstElementChild.textContent=i+1);}
+function renumberExercises(){document.querySelectorAll(".exercise-card").forEach((card,i)=>card.querySelector(".exercise-number").textContent=`${String(i+1).padStart(2,"0")}`);}
+function setRoutineForDate(){const date=$("workoutDate").value||today;const routine=routineFor(date);$("splitName").value=routine.name;$("workoutHeading").textContent=date===today?"Today's workout":`${dateLabel(date)} workout`;}
+function loadSelectedRoutine(){const name=$("splitName").value;const routine=Object.values(routines).find(r=>r.name===name);const names=name==="Other"?[]:(routine?.exercises||[]);$("exerciseRows").innerHTML="";names.forEach(n=>addExercise(n));if(!names.length&&name!=="Rest Day")addExercise();$("routineTag").textContent=name==="Rest Day"?"Recovery day":`${names.length||1} exercises`;message("workoutMessage",name==="Rest Day"?"Rest and recover. You can still add an optional activity.":"Routine loaded. Enter your weight, reps and effort for each set.");updateWorkoutProgress();}
+function defaultSetsFor(name){const reps=/Plank|Superman Hold/i.test(name)?"30":"10";return Array.from({length:3},()=>({weight:"",reps,difficulty:""}));}
+function updateWorkoutProgress(){const cards=[...document.querySelectorAll(".exercise-card")];const done=cards.filter(c=>[...c.querySelectorAll(".set-grid")].some(r=>Number(r.querySelector(".set-reps").value)>0&&r.querySelector(".set-difficulty").value)).length;const totalSets=cards.reduce((n,c)=>n+c.querySelectorAll(".set-grid").length,0);const logged=[...document.querySelectorAll(".set-grid")].filter(r=>Number(r.querySelector(".set-reps").value)>0||Number(r.querySelector(".set-weight").value)>0).length;$("exerciseCount").textContent=`${done} / ${cards.length} exercises`;$("setCount").textContent=`${logged} of ${totalSets} sets filled`;$("workoutProgress").style.width=`${cards.length?done/cards.length*100:0}%`;}
+function collectExercises(){return [...document.querySelectorAll(".exercise-card")].map(card=>({name:card.querySelector(".exercise-name").value.trim(),sets:[...card.querySelectorAll(".set-grid")].map(row=>({weight:Number(row.querySelector(".set-weight").value)||0,reps:Number(row.querySelector(".set-reps").value)||0,difficulty:row.querySelector(".set-difficulty").value||null})).filter(s=>s.weight>0||s.reps>0||s.difficulty)})).filter(e=>e.name&&e.sets.length);}
 async function saveWorkout(){
   const record={id:crypto.randomUUID(),date:$("workoutDate").value||today,split:$("splitName").value,notes:$("workoutNotes").value.trim(),exercises:collectExercises(),created_at:new Date().toISOString()};
   if(!record.exercises.length){message("workoutMessage","Add an exercise with at least one set and reps/weight.");return;}
-  await store.add("workouts",record);message("workoutMessage","Workout saved.");$("workoutNotes").value="";$("exerciseRows").innerHTML="";addExercise();renderAll();
+  await store.add("workouts",record);message("workoutMessage","Workout saved on this device. If cloud sync is connected, check the sync status for upload confirmation.");$("workoutNotes").value="";renderAll();
 }
 async function saveNutrition(){
   const record={id:crypto.randomUUID(),date:$("nutritionDate").value||today,calories:num("calories"),protein_g:num("protein"),carbs_g:num("carbs"),fats_g:num("fats"),notes:$("nutritionNotes").value.trim()};
@@ -134,7 +147,8 @@ function renderAll(){
   $("workoutStat").textContent=workouts.filter(w=>w.date.startsWith(month)).length;
   $("proteinStat").textContent=nutrition[0]?.protein_g?`${nutrition[0].protein_g} g`:"—";
   $("streakValue").textContent=calculateStreak(workouts);
-  $("splitGrid").innerHTML=defaultSplit.map(([day,name],i)=>`<div class="split-card ${new Date().getDay()===(i+1)%7?"today":""}"><span class="day">${day}</span><strong>${name}</strong></div>`).join("");
+  const dayNames=["SUN","MON","TUE","WED","THU","FRI","SAT"];
+  $("splitGrid").innerHTML=dayNames.map((day,i)=>{const r=routines[i];return `<div class="split-card ${new Date().getDay()===i?"today":""}"><span class="day">${day}</span><strong>${r.name}</strong><small>${r.exercises.length?`${r.exercises.length} exercises`:"Recovery"}</small></div>`;}).join("");
   $("recentSessions").innerHTML=workouts.slice(0,4).map(w=>`<div class="record"><div><strong>${escapeHtml(w.split)}</strong><small>${dateLabel(w.date)} · ${w.exercises?.length||0} exercises</small></div><span class="record-value">${totalSets(w)} sets</span></div>`).join("")||'<p class="muted tiny">No workouts logged yet. Your first session will appear here.</p>';
   $("workoutHistory").innerHTML=workouts.map(w=>`<div class="record"><div><strong>${escapeHtml(w.split)}</strong><small>${dateLabel(w.date)} · ${w.exercises?.map(e=>escapeHtml(e.name)).join(", ")}</small></div><span class="record-value">${totalSets(w)} sets</span></div>`).join("")||'<p class="muted tiny">No workout records yet.</p>';
   $("nutritionHistory").innerHTML=nutrition.map(n=>`<div class="record"><div><strong>${dateLabel(n.date)}</strong><small>${n.calories||0} kcal · C ${n.carbs_g||0} g · F ${n.fats_g||0} g</small></div><span class="record-value">${n.protein_g||0} g protein</span></div>`).join("")||'<p class="muted tiny">No nutrition records yet.</p>';
